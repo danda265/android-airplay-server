@@ -1,5 +1,9 @@
 package io.github.jqssun.airplay.ui
 
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -505,7 +509,8 @@ fun MainScreen(
         BackHandler { fullscreen = false }
         FullscreenVideo(
             viewModel = viewModel,
-            video = video,
+            onSurfaceAvailable = onSurfaceAvailable,
+            onSurfaceDestroyed = onSurfaceDestroyed,
             onExitFullscreen = { fullscreen = false },
             onPip = onPip
         )
@@ -757,7 +762,8 @@ private fun OverviewContent(
 @Composable
 private fun FullscreenVideo(
     viewModel: MainViewModel,
-    video: @Composable () -> Unit,
+    onSurfaceAvailable: (android.view.Surface) -> Unit,
+    onSurfaceDestroyed: (android.view.Surface) -> Unit,
     onExitFullscreen: () -> Unit,
     onPip: () -> Unit
 ) {
@@ -773,19 +779,66 @@ private fun FullscreenVideo(
         controlsVisible = false
     }
 
+    val aspect by viewModel.videoAspect.collectAsState()
+    val scale by viewModel.mirrorScale.collectAsState()
+    var showScale by remember { mutableStateOf(false) }
+    var scaleTick by remember { mutableStateOf(0) }
+    LaunchedEffect(scaleTick) {
+        if (scaleTick == 0) return@LaunchedEffect
+        showScale = true
+        delay(2000)
+        showScale = false
+    }
+    val cycleScale: () -> Unit = {
+        viewModel.cycleMirrorScale()
+        scaleTick++
+    }
+
+    // remote: OK on the video cycles the screen mode, arrows reach the buttons
+    val rootFocus = remember { FocusRequester() }
+    var rootFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(controlsVisible) {
+        if (!controlsVisible) rootFocus.requestFocusUntilLanded()
+    }
+    LaunchedEffect(Unit) { rootFocus.requestFocusUntilLanded() }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onPreviewKeyEvent { e ->
+                if (e.key == Key.Back) return@onPreviewKeyEvent false
+                if (e.type == KeyEventType.KeyDown) tapTick++
+                val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                if (!ok || !rootFocused) return@onPreviewKeyEvent false
+                if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) cycleScale()
+                true
+            }
+            .focusRequester(rootFocus)
+            .onFocusChanged { rootFocused = it.isFocused }
+            .focusable()
             .pointerInput(Unit) { detectTapGestures { tapTick++ } },
         contentAlignment = Alignment.Center
     ) {
-        video()
+        VideoContentFrame(aspect = aspect, videoSizePx = null, contentScale = scale, zoom = 1f) { sizeModifier ->
+            VideoSurfaceView(
+                onSurfaceAvailable = onSurfaceAvailable,
+                onSurfaceDestroyed = onSurfaceDestroyed,
+                applyAspectRatio = false,
+                modifier = sizeModifier
+            )
+        }
         androidx.compose.animation.AnimatedVisibility(
             visible = controlsVisible,
             modifier = Modifier.align(Alignment.TopEnd)
         ) {
             Row(modifier = Modifier.padding(8.dp)) {
+                IconButton(onClick = cycleScale, modifier = Modifier.dpadFocus()) {
+                    Icon(
+                        scale.icon(), contentDescription = stringResource(scale.nameRes()),
+                        tint = Color.White.copy(alpha = 0.7f)
+                    )
+                }
                 IconButton(onClick = onPip, modifier = Modifier.dpadFocus()) {
                     Icon(
                         painterResource(R.drawable.ic_pip), contentDescription = stringResource(R.string.cd_pip),
@@ -802,6 +855,25 @@ private fun FullscreenVideo(
         }
         if (debugEnabled) {
             DebugOverlay(debugInfo, Modifier.align(Alignment.TopStart).padding(8.dp))
+        }
+        // label on mode change, and a hint while the controls are up
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showScale || controlsVisible,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp)
+        ) {
+            val name = when (scale) {
+                VideoContentScale.CROP -> "Preencher (corta as bordas)"
+                VideoContentScale.STRETCH -> "Esticar"
+                else -> "Ajustar"
+            }
+            Text(
+                text = "Tela: $name  •  OK para mudar",
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                modifier = Modifier
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
         }
         var showRes by remember { mutableStateOf(false) }
         LaunchedEffect(videoResolution) {

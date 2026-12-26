@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import io.github.jqssun.airplay.Prefs
+import io.github.jqssun.airplay.ui.gestures.VideoContentScale
 import io.github.jqssun.airplay.audio.TrackInfo
 import io.github.jqssun.airplay.service.AirPlayService
 import io.github.jqssun.airplay.service.AirPlayService.ServerState
@@ -403,6 +404,21 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
     fun setAllowNewConn(v: Boolean) { _allowNewConn.value = v; prefs.edit().putBoolean(Prefs.ALLOW_NEW_CONN, v).apply(); _applyByServerRestart() }
     fun setAudioLatencyMs(v: Int) { _audioLatencyMs.value = v; prefs.edit().putInt(Prefs.AUDIO_LATENCY_MS, v).apply(); _applyByServerRestart() }
     fun setIdlePreview(v: Boolean) { _idlePreview.value = v; prefs.edit().putBoolean(Prefs.IDLE_PREVIEW, v).apply() }
+    private val _mirrorScale = MutableStateFlow(
+        VideoContentScale.entries.firstOrNull { it.name == prefs.getString(Prefs.MIRROR_SCALE, Prefs.DEF_MIRROR_SCALE) }
+            ?: VideoContentScale.BEST_FIT
+    )
+    val mirrorScale: StateFlow<VideoContentScale> = _mirrorScale.asStateFlow()
+    // fit -> fill (crop) -> stretch; 100% makes no sense for a mirrored phone screen
+    fun cycleMirrorScale() {
+        val next = when (_mirrorScale.value) {
+            VideoContentScale.BEST_FIT -> VideoContentScale.CROP
+            VideoContentScale.CROP -> VideoContentScale.STRETCH
+            else -> VideoContentScale.BEST_FIT
+        }
+        _mirrorScale.value = next
+        prefs.edit().putString(Prefs.MIRROR_SCALE, next.name).apply()
+    }
     fun setAutoFullscreen(v: Boolean) { _autoFullscreen.value = v; prefs.edit().putBoolean(Prefs.AUTO_FULLSCREEN, v).apply() }
     fun setKeepScreenOn(v: Boolean) { _keepScreenOn.value = v; prefs.edit().putBoolean(Prefs.KEEP_SCREEN_ON, v).apply() }
     fun setAdvertiseVideo(v: Boolean) { _advertiseVideo.value = v; prefs.edit().putBoolean(Prefs.ADVERTISE_VIDEO, v).apply(); _applyByServerRestart() }
