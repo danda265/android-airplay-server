@@ -770,7 +770,7 @@ private val MirrorScale.label: String
     get() = when (this) {
         MirrorScale.FIT -> "Ajustar"
         MirrorScale.ZOOM -> "Ampliar (corta pouco)"
-        MirrorScale.CROP -> "Preencher (corta as bordas)"
+        MirrorScale.FILL -> "Laterais preenchidas"
         MirrorScale.STRETCH -> "Esticar"
     }
 
@@ -835,6 +835,13 @@ private fun FullscreenVideo(
             .pointerInput(Unit) { detectTapGestures { tapTick++ } },
         contentAlignment = Alignment.Center
     ) {
+        LaunchedEffect(scale, aspect) {
+            viewModel.setSideFill(if (scale == MirrorScale.FILL) aspect else 0f)
+        }
+        // the small preview and pip share the renderer: never leave the fill on
+        DisposableEffect(Unit) {
+            onDispose { viewModel.setSideFill(0f) }
+        }
         BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val wider = maxWidth / maxHeight > aspect
             val fitW = if (wider) maxHeight * aspect else maxWidth
@@ -846,7 +853,8 @@ private fun FullscreenVideo(
             val size = when (scale) {
                 MirrorScale.FIT -> Modifier.requiredSize(fitW, fitH)
                 MirrorScale.ZOOM -> Modifier.requiredSize(fitW * zoom, fitH * zoom)
-                MirrorScale.CROP -> Modifier.requiredSize(fitW * cover, fitH * cover)
+                // full screen surface: the renderer draws picture and sides
+                MirrorScale.FILL -> Modifier.requiredSize(maxWidth, maxHeight)
                 MirrorScale.STRETCH -> Modifier.requiredSize(maxWidth, maxHeight)
             }
             VideoSurfaceView(

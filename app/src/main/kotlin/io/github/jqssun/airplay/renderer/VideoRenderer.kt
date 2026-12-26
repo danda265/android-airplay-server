@@ -50,6 +50,8 @@ class VideoRenderer {
         pipeline.setVideoSize(w, h)
     }
 
+    fun setSideFill(aspect: Float) = pipeline.setSideFill(aspect)
+
     // doesn't restart codec; decoder renders into pipeline's own persistent surface
     fun setSurface(surface: Surface) = synchronized(lock) {
         displaySurface = surface

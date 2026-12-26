@@ -68,7 +68,7 @@ data class DebugInfo(
 }
 
 // screen modes for mirroring, in the order OK cycles through them
-enum class MirrorScale { FIT, ZOOM, CROP, STRETCH }
+enum class MirrorScale { FIT, FILL, ZOOM, STRETCH }
 
 @HiltViewModel
 class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app) {
@@ -408,7 +408,7 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
     fun setIdlePreview(v: Boolean) { _idlePreview.value = v; prefs.edit().putBoolean(Prefs.IDLE_PREVIEW, v).apply() }
     private val _mirrorScale = MutableStateFlow(
         MirrorScale.entries.firstOrNull { it.name == prefs.getString(Prefs.MIRROR_SCALE, Prefs.DEF_MIRROR_SCALE) }
-            ?: MirrorScale.FIT
+            ?: MirrorScale.FILL
     )
     val mirrorScale: StateFlow<MirrorScale> = _mirrorScale.asStateFlow()
     fun cycleMirrorScale() {
@@ -462,6 +462,10 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
 
     fun stopServer() {
         service?.stopServer()
+    }
+
+    fun setSideFill(aspect: Float) {
+        service?.videoRenderer?.setSideFill(aspect)
     }
 
     fun onSurfaceAvailable(surface: Surface) {

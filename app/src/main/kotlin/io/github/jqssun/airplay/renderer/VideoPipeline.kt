@@ -47,6 +47,17 @@ class VideoPipeline {
     private var displayDirty = false
     @Volatile private var videoW = 0
     @Volatile private var videoH = 0
+    // picture aspect while the sides are filled, 0 = off
+    @Volatile private var sideFillAspect = 0f
+    private var uPosScale = 0
+    private var uDim = 0
+
+    // the surface must cover the whole screen while this is on
+    fun setSideFill(aspect: Float) = synchronized(lock) {
+        sideFillAspect = aspect
+        displayDirty = true // repaint even if the source is idle
+        lock.notifyAll()
+    }
 
     fun start() = synchronized(lock) {
         if (running) return@synchronized
@@ -160,10 +171,31 @@ class VideoPipeline {
         GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, POS)
         GLES20.glEnableVertexAttribArray(aTex)
         GLES20.glVertexAttribPointer(aTex, 2, GLES20.GL_FLOAT, false, 0, TEX)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        val aspect = sideFillAspect
+        val surfaceW = _query(EGL14.EGL_WIDTH)
+        val surfaceH = _query(EGL14.EGL_HEIGHT)
+        if (aspect > 0f && surfaceW > 0 && surfaceH > 0) {
+            GLES20.glViewport(0, 0, surfaceW, surfaceH)
+            // picture size relative to the surface when fully visible
+            val rel = aspect / (surfaceW.toFloat() / surfaceH)
+            val fitX = minOf(rel, 1f)
+            val fitY = minOf(1f / rel, 1f)
+            val cover = 1f / minOf(fitX, fitY)
+            // dimmed copy covering everything, then the whole picture on top
+            _quad(fitX * cover, fitY * cover, BACKGROUND_DIM)
+            _quad(fitX, fitY, 1f)
+        } else {
+            _quad(1f, 1f, 1f)
+        }
         GLES20.glDisableVertexAttribArray(aPos)
         GLES20.glDisableVertexAttribArray(aTex)
         EGL14.eglSwapBuffers(eglDisplay, window)
+    }
+
+    private fun _quad(scaleX: Float, scaleY: Float, dim: Float) {
+        GLES20.glUniform2f(uPosScale, scaleX, scaleY)
+        GLES20.glUniform1f(uDim, dim)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 
     private fun _query(what: Int): Int {
@@ -199,6 +231,8 @@ class VideoPipeline {
         aPos = GLES20.glGetAttribLocation(program, "aPos")
         aTex = GLES20.glGetAttribLocation(program, "aTex")
         uTexMatrix = GLES20.glGetUniformLocation(program, "uTexMatrix")
+        uPosScale = GLES20.glGetUniformLocation(program, "uPosScale")
+        uDim = GLES20.glGetUniformLocation(program, "uDim")
         val tex = IntArray(1)
         GLES20.glGenTextures(1, tex, 0)
         oesTex = tex[0]
@@ -256,6 +290,7 @@ class VideoPipeline {
 
     companion object {
         private const val TAG = "VideoPipeline"
+        private const val BACKGROUND_DIM = 0.3f
 
         private val POS = _fb(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
         private val TEX = _fb(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
@@ -268,9 +303,10 @@ class VideoPipeline {
             "attribute vec2 aPos;\n" +
             "attribute vec2 aTex;\n" +
             "uniform mat4 uTexMatrix;\n" +
+            "uniform vec2 uPosScale;\n" +
             "varying vec2 vTex;\n" +
             "void main() {\n" +
-            "  gl_Position = vec4(aPos, 0.0, 1.0);\n" +
+            "  gl_Position = vec4(aPos * uPosScale, 0.0, 1.0);\n" +
             "  vTex = (uTexMatrix * vec4(aTex, 0.0, 1.0)).xy;\n" +
             "}\n"
 
@@ -279,8 +315,9 @@ class VideoPipeline {
             "precision mediump float;\n" +
             "varying vec2 vTex;\n" +
             "uniform samplerExternalOES sTex;\n" +
+            "uniform float uDim;\n" +
             "void main() {\n" +
-            "  gl_FragColor = texture2D(sTex, vTex);\n" +
+            "  gl_FragColor = vec4(texture2D(sTex, vTex).rgb * uDim, 1.0);\n" +
             "}\n"
     }
 }
