@@ -1,5 +1,10 @@
 package io.github.jqssun.airplay.ui
 
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material.icons.filled.AspectRatio
+import kotlin.math.sqrt
+import io.github.jqssun.airplay.viewmodel.MirrorScale
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.KeyEventType
@@ -759,6 +764,16 @@ private fun OverviewContent(
     }
 }
 
+private const val MAX_PARTIAL_ZOOM = 1.3f
+
+private val MirrorScale.label: String
+    get() = when (this) {
+        MirrorScale.FIT -> "Ajustar"
+        MirrorScale.ZOOM -> "Ampliar (corta pouco)"
+        MirrorScale.CROP -> "Preencher (corta as bordas)"
+        MirrorScale.STRETCH -> "Esticar"
+    }
+
 @Composable
 private fun FullscreenVideo(
     viewModel: MainViewModel,
@@ -820,12 +835,25 @@ private fun FullscreenVideo(
             .pointerInput(Unit) { detectTapGestures { tapTick++ } },
         contentAlignment = Alignment.Center
     ) {
-        VideoContentFrame(aspect = aspect, videoSizePx = null, contentScale = scale, zoom = 1f) { sizeModifier ->
+        BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val wider = maxWidth / maxHeight > aspect
+            val fitW = if (wider) maxHeight * aspect else maxWidth
+            val fitH = if (wider) maxHeight else maxWidth / aspect
+            // factor that makes the picture cover the whole screen
+            val cover = maxOf(maxWidth / fitW, maxHeight / fitH)
+            // ZOOM goes only part of the way, so a portrait phone is not heavily cut
+            val zoom = minOf(sqrt(cover), MAX_PARTIAL_ZOOM)
+            val size = when (scale) {
+                MirrorScale.FIT -> Modifier.requiredSize(fitW, fitH)
+                MirrorScale.ZOOM -> Modifier.requiredSize(fitW * zoom, fitH * zoom)
+                MirrorScale.CROP -> Modifier.requiredSize(fitW * cover, fitH * cover)
+                MirrorScale.STRETCH -> Modifier.requiredSize(maxWidth, maxHeight)
+            }
             VideoSurfaceView(
                 onSurfaceAvailable = onSurfaceAvailable,
                 onSurfaceDestroyed = onSurfaceDestroyed,
                 applyAspectRatio = false,
-                modifier = sizeModifier
+                modifier = size
             )
         }
         androidx.compose.animation.AnimatedVisibility(
@@ -835,7 +863,7 @@ private fun FullscreenVideo(
             Row(modifier = Modifier.padding(8.dp)) {
                 IconButton(onClick = cycleScale, modifier = Modifier.dpadFocus()) {
                     Icon(
-                        scale.icon(), contentDescription = stringResource(scale.nameRes()),
+                        Icons.Default.AspectRatio, contentDescription = scale.label,
                         tint = Color.White.copy(alpha = 0.7f)
                     )
                 }
@@ -861,13 +889,8 @@ private fun FullscreenVideo(
             visible = showScale || controlsVisible,
             modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp)
         ) {
-            val name = when (scale) {
-                VideoContentScale.CROP -> "Preencher (corta as bordas)"
-                VideoContentScale.STRETCH -> "Esticar"
-                else -> "Ajustar"
-            }
             Text(
-                text = "Tela: $name  •  OK para mudar",
+                text = "Tela: ${scale.label}  •  OK muda  •  Voltar sai",
                 style = MaterialTheme.typography.titleMedium,
                 color = Color.White,
                 modifier = Modifier

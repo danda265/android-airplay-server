@@ -10,7 +10,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import io.github.jqssun.airplay.Prefs
-import io.github.jqssun.airplay.ui.gestures.VideoContentScale
 import io.github.jqssun.airplay.audio.TrackInfo
 import io.github.jqssun.airplay.service.AirPlayService
 import io.github.jqssun.airplay.service.AirPlayService.ServerState
@@ -67,6 +66,9 @@ data class DebugInfo(
         }
     }
 }
+
+// screen modes for mirroring, in the order OK cycles through them
+enum class MirrorScale { FIT, ZOOM, CROP, STRETCH }
 
 @HiltViewModel
 class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app) {
@@ -405,17 +407,12 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
     fun setAudioLatencyMs(v: Int) { _audioLatencyMs.value = v; prefs.edit().putInt(Prefs.AUDIO_LATENCY_MS, v).apply(); _applyByServerRestart() }
     fun setIdlePreview(v: Boolean) { _idlePreview.value = v; prefs.edit().putBoolean(Prefs.IDLE_PREVIEW, v).apply() }
     private val _mirrorScale = MutableStateFlow(
-        VideoContentScale.entries.firstOrNull { it.name == prefs.getString(Prefs.MIRROR_SCALE, Prefs.DEF_MIRROR_SCALE) }
-            ?: VideoContentScale.BEST_FIT
+        MirrorScale.entries.firstOrNull { it.name == prefs.getString(Prefs.MIRROR_SCALE, Prefs.DEF_MIRROR_SCALE) }
+            ?: MirrorScale.FIT
     )
-    val mirrorScale: StateFlow<VideoContentScale> = _mirrorScale.asStateFlow()
-    // fit -> fill (crop) -> stretch; 100% makes no sense for a mirrored phone screen
+    val mirrorScale: StateFlow<MirrorScale> = _mirrorScale.asStateFlow()
     fun cycleMirrorScale() {
-        val next = when (_mirrorScale.value) {
-            VideoContentScale.BEST_FIT -> VideoContentScale.CROP
-            VideoContentScale.CROP -> VideoContentScale.STRETCH
-            else -> VideoContentScale.BEST_FIT
-        }
+        val next = MirrorScale.entries[(_mirrorScale.value.ordinal + 1) % MirrorScale.entries.size]
         _mirrorScale.value = next
         prefs.edit().putString(Prefs.MIRROR_SCALE, next.name).apply()
     }
